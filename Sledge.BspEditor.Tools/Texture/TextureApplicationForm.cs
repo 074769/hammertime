@@ -1130,12 +1130,14 @@ namespace Sledge.BspEditor.Tools.Texture
 
         private async Task RotateFaceTexture(float degree)
         {
+            var faces = GetFaceSelection();
             _currentTextureProperties.Rotation += degree;
-            // Rotate the clone ApplyChanges hands us, not the live faces: mutating the live face first made the
-            // "before" state of the undo entry already rotated, so undo/redo had nothing to restore
+            foreach (var face in faces)
+            {
+                face.Texture.SetRotation(face.Texture.Rotation + degree);
+            }
             await ApplyChanges((mo, f) =>
             {
-                f.Texture.SetRotation(f.Texture.Rotation + degree);
                 ApplyFaceValues(f);
                 return Task.FromResult(true);
             });
