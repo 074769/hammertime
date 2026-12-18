@@ -118,6 +118,7 @@ namespace Sledge.Providers.Texture.Spr
 		public void Render(RenderContext context, IPipeline pipeline, IViewport viewport, CommandList cl)
 		{
 			if (_uvBuffer == null) return;
+			if (_texture.IsDisposed) return; // released by Reload Textures, waiting for the sprite to be rebuilt
 			var frameCount = _texture == null ? 1 : (float)_texture.FrameCount;
 
 			var uv = new BillboardUV

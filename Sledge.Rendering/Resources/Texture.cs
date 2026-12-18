@@ -13,6 +13,9 @@ namespace Sledge.Rendering.Resources
         public Veldrid.Texture GetTexture() => _texture;
 
 		protected bool _mipsGenerated;
+		private volatile bool _disposed;
+		/// <summary>True once the GPU resources were released (e.g. by Reload Textures); such a texture must not be bound.</summary>
+		public bool IsDisposed => _disposed;
 		public int FrameCount => _frameCount;
 		private int _frameCount = 1;
 		public Texture() { }
@@ -112,10 +115,18 @@ namespace Sledge.Rendering.Resources
 
 		public void BindTo(CommandList cl, uint slot)
 		{
+			if (_disposed) return;
 			if (!_mipsGenerated)
 			{
-				cl.GenerateMipmaps(_texture);
 				_mipsGenerated = true;
+				try
+				{
+					cl.GenerateMipmaps(_texture);
+				}
+				catch (System.Exception)
+				{
+					// The driver refused to build mips for this texture; draw it without them rather than crash
+				}
 			}
 			cl.SetGraphicsResourceSet(slot, _set);
 		}
@@ -127,9 +138,11 @@ namespace Sledge.Rendering.Resources
 
 		public void Dispose()
 		{
-			_set.Dispose();
-			_view.Dispose();
-			_texture.Dispose();
+			if (_disposed) return;
+			_disposed = true;
+			_set?.Dispose();
+			_view?.Dispose();
+			_texture?.Dispose();
 		}
 	}
 }
