@@ -559,6 +559,7 @@ namespace Sledge.BspEditor.Tools.Texture
             }
             else
             {
+                var anyChange = false;
                 foreach (var it in sel.GetSelectedFaces())
                 {
                     // Restore the last committed values
@@ -571,15 +572,32 @@ namespace Sledge.BspEditor.Tools.Texture
                     var clone = (Face)it.Value.Clone();
                     ApplyFaceValues(clone);
 
+                    // Nothing actually changed (e.g. a debounced commit that follows a button change which already
+                    // made its own undo step): don't add a second, invisible step on top of it
+                    if (SameTexture(it.Value.Texture, clone.Texture)) continue;
+
                     edit.Add(new RemoveMapObjectData(it.Key.ID, it.Value));
                     edit.Add(new AddMapObjectData(it.Key.ID, clone));
+                    anyChange = true;
                 }
 
                 // Reset the memory
                 _memoTextures = null;
+                if (!anyChange) return;
             }
 
             await MapDocumentOperation.Perform(Document, edit);
+        }
+
+        private static bool SameTexture(Primitives.Texture a, Primitives.Texture b)
+        {
+            const float eps = 0.0001f;
+            return string.Equals(a.Name, b.Name, StringComparison.InvariantCultureIgnoreCase)
+                   && Math.Abs(a.Rotation - b.Rotation) < eps
+                   && Math.Abs(a.XShift - b.XShift) < eps && Math.Abs(a.YShift - b.YShift) < eps
+                   && Math.Abs(a.XScale - b.XScale) < eps && Math.Abs(a.YScale - b.YScale) < eps
+                   && Math.Abs((a.LightmapScale ?? 1) - (b.LightmapScale ?? 1)) < eps
+                   && (a.UAxis - b.UAxis).Length() < eps && (a.VAxis - b.VAxis).Length() < eps;
         }
 
         private async void ApplyButtonClicked(object sender, EventArgs e)
@@ -1130,14 +1148,12 @@ namespace Sledge.BspEditor.Tools.Texture
 
         private async Task RotateFaceTexture(float degree)
         {
-            var faces = GetFaceSelection();
             _currentTextureProperties.Rotation += degree;
-            foreach (var face in faces)
-            {
-                face.Texture.SetRotation(face.Texture.Rotation + degree);
-            }
+            // Rotate the clone ApplyChanges hands us, not the live faces: mutating the live face first made the
+            // "before" state of the undo entry already rotated, so undo/redo had nothing to restore
             await ApplyChanges((mo, f) =>
             {
+                f.Texture.SetRotation(f.Texture.Rotation + degree);
                 ApplyFaceValues(f);
                 return Task.FromResult(true);
             });
