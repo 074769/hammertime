@@ -11,6 +11,11 @@ using System.Windows.Forms;
 using LogicAndTrick.Oy;
 using Sledge.BspEditor.Documents;
 using Sledge.BspEditor.Editing.Commands.Modification;
+using Sledge.BspEditor.Modification;
+using Sledge.BspEditor.Modification.Operations.Selection;
+using Sledge.BspEditor.Modification.Operations.Tree;
+using Sledge.BspEditor.Primitives.MapObjectData;
+using Sledge.BspEditor.Primitives.MapObjects;
 using Sledge.BspEditor.Primitives.MapData;
 using Sledge.BspEditor.Rendering.Viewport;
 using Sledge.BspEditor.Tools.Draggable;
@@ -95,90 +100,7 @@ namespace Sledge.BspEditor.Tools.Vertex.Tools
 			yield return Oy.Subscribe<SnapToGridRequest>("BspEditor:SnapToGrid:Request", r => SnapSelectedPointsToGrid(r));
 			yield return Oy.Subscribe<object>("VertexTool:DeselectAll", _ => DeselectAll());
 			yield return Oy.Subscribe("VertexTool:ScaleDialog", () => OpenScaleDialog());
-			yield return Oy.Subscribe("VertexTool:Triangulate", async _ =>
-			{
-				foreach (var solid in _vertices.Keys)
-				{
-					var polygons = new List<Polygon>();
-					var obj = solid.Copy;
-					bool removed = false;
-					foreach (var face in obj.Faces)
-					{
-
-						if (!removed)
-						{
-							if (face.Vertices.Count > 3)
-							{
-								var tris = new List<MutableFace>();
-								for (int i = 0; i < face.Vertices.Count - 2; i++)
-								{
-									Vector3[] faceVerts = new Vector3[]
-{
-									face.Vertices[0].Position,
-									face.Vertices[i+1].Position,
-									face.Vertices[i+2].Position,
-};
-									var newFace = new MutableFace(faceVerts, face.Texture);
-									//obj.Faces.Add(newFace);
-									tris.Add(newFace);
-								}
-
-								var newFaces = new List<MutableFace>();
-								newFaces.Add(tris.First());
-								for (int i = 1; i < tris.Count; i++)
-								{
-									if (tris[i - 1].Plane.Normal == tris[i].Plane.Normal)
-									{
-										var lastFace = newFaces.Last();
-										var union = lastFace.GetVertices().Union(tris[i].GetVertices());
-										newFaces.Remove(lastFace);
-										newFaces.Add(new MutableFace(union, tris.First().Texture));
-									}
-									else
-									{
-										newFaces.Add(tris[i]);
-									}
-								}
-
-								foreach (var newface in newFaces)
-								{
-									obj.Faces.Add(newface);
-								}
-
-
-
-								//Vector3[] faceA = new Vector3[]
-								//{
-								//	face.Vertices[0].Position,
-								//	face.Vertices[1].Position,
-								//	face.Vertices[2].Position,
-								//};								
-								//Vector3[] faceB = new Vector3[]
-								//{
-								//	face.Vertices[0].Position,
-								//	face.Vertices[2].Position,
-								//	face.Vertices[3].Position,
-								//};
-								//012
-								//023
-								//234
-								//345
-								//var newFaceA = new MutableFace(faceA, face.Texture);
-								//var newFaceB = new MutableFace(faceB, face.Texture);
-
-								//obj.Faces.Add(newFaceA);
-								//obj.Faces.Add(newFaceB);
-								obj.Faces.Remove(face);
-							}
-						}
-						//removed = true;
-
-						UpdateSolids(new List<VertexSolid>() { solid });
-
-
-					}
-				}
-			});
+			yield return Oy.Subscribe("VertexTool:Triangulate", async _ => await Triangulate());
 
 			yield return Oy.Subscribe<RightClickMenuBuilder>("MapViewport:RightClick", b =>
 			{
@@ -700,6 +622,94 @@ namespace Sledge.BspEditor.Tools.Vertex.Tools
 
 			_control.ShowMergeResult(mergedVertices, removedFaces);
 			return res;
+		}
+
+		#endregion
+
+		#region Triangulate
+
+		private async Task Triangulate()
+		{
+			var document = GetDocument();
+			if (document == null) return;
+
+			// Two selected vertices pick the diagonal
+			var sel = GetVisiblePoints().Where(x => x.IsSelected && !x.IsMidpoint).ToList();
+			var diagonal = sel.Count == 2 && sel[0].Solid == sel[1].Solid && sel[0].Vertices.Count > 0 && sel[1].Vertices.Count > 0
+				? Tuple.Create(sel[0].Vertices[0].Position, sel[1].Vertices[0].Position)
+				: null;
+
+			var edited = new List<VertexSolid>();
+			var splits = new List<Tuple<Solid, List<MutableFace>, List<MutableFace>>>();
+			var failed = 0;
+
+			foreach (var solid in _vertices.Keys.ToList())
+			{
+				var faces = solid.Copy.Faces.ToList();
+				var pieces = TriangulateSplit.Run(faces.Select(x => x.GetVertices().ToArray()).ToList(), diagonal, out var bad);
+				if (bad) failed++;
+				if (pieces == null) continue;
+
+				var built = pieces.Select(piece => piece.Select(f =>
+				{
+					var face = new MutableFace((IEnumerable<Vector3>) f.Vertices, faces[f.Source].Texture.Clone());
+					// The cut face would otherwise have its texture edge-on
+					if (f.IsCut) face.Texture.AlignToNormal(face.Plane.Normal);
+					return face;
+				}).ToList()).ToList();
+
+				if (built.Count == 1)
+				{
+					solid.Copy.Faces.Clear();
+					foreach (var face in built[0]) solid.Copy.Faces.Add(face);
+					edited.Add(solid);
+				}
+				else
+				{
+					splits.Add(Tuple.Create(solid.Real, built[0], built[1]));
+				}
+			}
+
+			UpdateSolids(edited);
+
+			if (splits.Any()) await ReplaceWithPieces(document, splits);
+
+			if (failed > 0)
+			{
+				MessageBox.Show($"{failed} solid(s) couldn't be triangulated into valid pieces and were left unchanged.", "Triangulate");
+			}
+		}
+
+		private async Task ReplaceWithPieces(MapDocument document, List<Tuple<Solid, List<MutableFace>, List<MutableFace>>> splits)
+		{
+			// Write back pending edits and let go of the solids before they are replaced
+			await Selection.Commit(document);
+			await Selection.Clear(document);
+			await MapDocumentOperation.Bypass(document, new Deselect(splits.Select(x => (IMapObject) x.Item1).ToList()));
+
+			var operation = new Transaction();
+			var added = new List<IMapObject>();
+			foreach (var split in splits)
+			{
+				var original = split.Item1;
+				var parentId = original.Hierarchy.Parent.ID;
+				var pieces = new[] { split.Item2, split.Item3 }.Select(faces =>
+				{
+					var copy = (Solid) original.Copy(document.Map.NumberGenerator);
+					copy.Data.Remove(x => x is Face || x is VertexHidden);
+					foreach (var face in faces) copy.Data.Add(face.ToFace(document.Map.NumberGenerator));
+					copy.IsSelected = false;
+					copy.DescendantsChanged();
+					return (IMapObject) copy;
+				}).ToList();
+
+				operation.Add(new Detatch(parentId, original));
+				operation.Add(new Attach(parentId, pieces));
+				added.AddRange(pieces);
+			}
+
+			await MapDocumentOperation.Perform(document, operation);
+			await MapDocumentOperation.Bypass(document, new Select(added));
 		}
 
 		#endregion
