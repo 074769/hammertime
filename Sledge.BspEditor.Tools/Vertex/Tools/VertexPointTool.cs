@@ -634,14 +634,13 @@ namespace Sledge.BspEditor.Tools.Vertex.Tools
 			var document = GetDocument();
 			if (document == null) return;
 
-			// Two selected vertices pick the diagonal
+			// Two selected vertices pick the face and the diagonal
 			var sel = GetVisiblePoints().Where(x => x.IsSelected && !x.IsMidpoint).ToList();
 			var diagonal = sel.Count == 2 && sel[0].Solid == sel[1].Solid && sel[0].Vertices.Count > 0 && sel[1].Vertices.Count > 0
 				? Tuple.Create(sel[0].Vertices[0].Position, sel[1].Vertices[0].Position)
 				: null;
 
-			var edited = new List<VertexSolid>();
-			var splits = new List<Tuple<Solid, List<MutableFace>, List<MutableFace>>>();
+			var splits = new List<Tuple<Solid, List<List<MutableFace>>>>();
 			var failed = 0;
 
 			foreach (var solid in _vertices.Keys.ToList())
@@ -659,19 +658,8 @@ namespace Sledge.BspEditor.Tools.Vertex.Tools
 					return face;
 				}).ToList()).ToList();
 
-				if (built.Count == 1)
-				{
-					solid.Copy.Faces.Clear();
-					foreach (var face in built[0]) solid.Copy.Faces.Add(face);
-					edited.Add(solid);
-				}
-				else
-				{
-					splits.Add(Tuple.Create(solid.Real, built[0], built[1]));
-				}
+				splits.Add(Tuple.Create(solid.Real, built));
 			}
-
-			UpdateSolids(edited);
 
 			if (splits.Any()) await ReplaceWithPieces(document, splits);
 
@@ -681,7 +669,7 @@ namespace Sledge.BspEditor.Tools.Vertex.Tools
 			}
 		}
 
-		private async Task ReplaceWithPieces(MapDocument document, List<Tuple<Solid, List<MutableFace>, List<MutableFace>>> splits)
+		private async Task ReplaceWithPieces(MapDocument document, List<Tuple<Solid, List<List<MutableFace>>>> splits)
 		{
 			// Write back pending edits and let go of the solids before they are replaced
 			await Selection.Commit(document);
@@ -694,7 +682,7 @@ namespace Sledge.BspEditor.Tools.Vertex.Tools
 			{
 				var original = split.Item1;
 				var parentId = original.Hierarchy.Parent.ID;
-				var pieces = new[] { split.Item2, split.Item3 }.Select(faces =>
+				var pieces = split.Item2.Select(faces =>
 				{
 					var copy = (Solid) original.Copy(document.Map.NumberGenerator);
 					copy.Data.Remove(x => x is Face || x is VertexHidden);

@@ -8,8 +8,7 @@ using Plane = Sledge.DataStructures.Geometric.Plane;
 namespace Sledge.BspEditor.Tools.Vertex.Selection
 {
     /// <summary>
-    /// Triangulates the non-planar faces of a solid. If the triangulated shape is convex it stays one solid;
-    /// if it isn't, the solid is cut along the diagonal of the main face into two convex solids.
+    /// Triangulates one face of a solid and cuts the solid along the diagonals, giving one convex solid per triangle.
     /// </summary>
     public static class TriangulateSplit
     {
@@ -20,73 +19,104 @@ namespace Sledge.BspEditor.Tools.Vertex.Selection
         {
             public Vector3[] Vertices;
             public int Source; // index of the original face this came from
-            public bool IsCut; // the new face made by cutting
+            public bool IsCut; // a new face made by cutting
         }
 
         /// <param name="faces">Face vertex loops, clockwise seen from outside</param>
-        /// <param name="diagonal">Optional pair of vertices to triangulate along</param>
-        /// <returns>One or two solids. Null if there is nothing to do or no valid result was found (see failed)</returns>
+        /// <param name="diagonal">Optional pair of vertices: picks the face to split and where its triangles fan from</param>
+        /// <returns>The new solids. Null if there is nothing to split or no valid result was found (see failed)</returns>
         public static List<List<Face>> Run(IList<Vector3[]> faces, Tuple<Vector3, Vector3> diagonal, out bool failed)
         {
             failed = false;
             var bent = Enumerable.Range(0, faces.Count).Where(i => !IsPlanar(faces[i])).ToList();
-            if (!bent.Any()) return null;
+            var candidates = Enumerable.Range(0, faces.Count).Where(i => faces[i].Length > 3).ToList();
+            if (!candidates.Any()) return null;
 
-            // The main face keeps its diagonal: the one with the chosen diagonal, else the one facing up the most
-            var primary = bent
+            // The face to split: the one with the chosen diagonal, else a bent one, else the one facing up the most
+            var primary = candidates
                 .OrderByDescending(i => DiagonalStart(faces[i], diagonal) >= 0)
+                .ThenByDescending(i => bent.Contains(i))
                 .ThenByDescending(i => Normal(faces[i]).Z)
                 .First();
-            var start = Math.Max(0, DiagonalStart(faces[primary], diagonal));
+            var poly = faces[primary];
+            var start = Math.Max(0, DiagonalStart(poly, diagonal));
+            Vector3 Corner(int k) => poly[(start + k) % poly.Length];
+
+            // One cut plane per diagonal, running along the edges that lead away from the face
+            var cuts = new List<Plane>();
+            for (var k = 2; k <= poly.Length - 2; k++)
+            {
+                var a = Corner(0);
+                var c = Corner(k);
+                var depth = Depth(faces, primary, a) + Depth(faces, primary, c);
+                var normal = Vector3.Cross(c - a, depth);
+                if (normal.LengthSquared() < 1e-6f) normal = Vector3.Cross(c - a, Normal(poly));
+                if (normal.LengthSquared() < 1e-6f) { failed = true; return null; }
+                normal = Vector3.Normalize(normal);
+                // Point the normal at the later corners
+                if (Vector3.Dot(normal, Corner(k + 1) - a) < 0) normal = -normal;
+                cuts.Add(new Plane(normal, a));
+            }
 
             // Other bent faces may use either diagonal
             var others = bent.Where(i => i != primary).Take(10).ToList();
-            var choices = Enumerable.Range(0, 1 << others.Count).Select(mask =>
+            for (var mask = 0; mask < 1 << others.Count; mask++)
             {
-                var result = new List<Face>();
+                var triangulated = new List<Face>();
                 for (var i = 0; i < faces.Count; i++)
                 {
                     var bit = others.IndexOf(i);
                     var apex = i == primary ? start : bit >= 0 ? (mask >> bit) & 1 : 0;
-                    if (!bent.Contains(i)) result.Add(new Face { Vertices = faces[i], Source = i });
-                    else result.AddRange(Fan(faces[i], apex).Select(t => new Face { Vertices = t, Source = i }));
+                    if (i != primary && !bent.Contains(i)) triangulated.Add(new Face { Vertices = faces[i], Source = i });
+                    else triangulated.AddRange(Fan(faces[i], apex).Select(t => new Face { Vertices = t, Source = i }));
                 }
-                return result;
-            }).ToList();
 
-            var whole = choices.FirstOrDefault(IsConvex);
-            if (whole != null) return new List<List<Face>> { MergeCoplanar(whole) };
-
-            // Cut along the main face's diagonal (apex to the opposite vertex)
-            var poly = faces[primary];
-            var a = poly[start];
-            var c = poly[(start + 2) % poly.Length];
-            var normal = Vector3.Cross(c - a, Normal(poly));
-            if (normal.LengthSquared() > 1e-6f)
-            {
-                normal = Vector3.Normalize(normal);
-                foreach (var choice in choices)
+                var pieces = new List<List<Face>>();
+                for (var n = 0; n <= cuts.Count; n++)
                 {
-                    var first = Half(choice, normal, a, primary);
-                    var second = Half(choice, -normal, a, primary);
-                    if (first != null && second != null) return new List<List<Face>> { first, second };
+                    var bounds = new List<Plane>(); // each keeps what is behind it
+                    if (n > 0) bounds.Add(new Plane(-cuts[n - 1].Normal, cuts[n - 1].PointOnPlane));
+                    if (n < cuts.Count) bounds.Add(cuts[n]);
+                    var piece = Piece(triangulated, bounds, primary);
+                    if (piece == null) break;
+                    pieces.Add(piece);
                 }
+                if (pieces.Count == cuts.Count + 1) return pieces;
             }
 
             failed = true;
             return null;
         }
 
-        /// <summary>The part of the solid behind the cut plane, closed with a new face. Null if not a valid solid.</summary>
-        private static List<Face> Half(List<Face> faces, Vector3 normal, Vector3 point, int primary)
+        /// <summary>The direction of the edge leading from a corner of the face into the rest of the solid</summary>
+        private static Vector3 Depth(IList<Vector3[]> faces, int primary, Vector3 corner)
+        {
+            var own = faces[primary];
+            foreach (var face in faces)
+            {
+                var i = Array.FindIndex(face, x => Vector3.Distance(x, corner) < 0.05f);
+                if (i < 0) continue;
+                foreach (var next in new[] { face[(i + 1) % face.Length], face[(i + face.Length - 1) % face.Length] })
+                {
+                    if (own.All(x => Vector3.Distance(x, next) >= 0.05f)) return Vector3.Normalize(next - corner);
+                }
+            }
+            return Vector3.Zero;
+        }
+
+        /// <summary>The part of the solid behind all the cut planes, closed with new faces. Null if not a valid solid.</summary>
+        private static List<Face> Piece(List<Face> faces, List<Plane> cuts, int primary)
         {
             var parts = faces
-                .Select(f => new Face { Vertices = Clip(f.Vertices, normal, point), Source = f.Source })
+                .Select(f => new Face
+                {
+                    Vertices = cuts.Aggregate(f.Vertices, (v, cut) => Clip(v, cut.Normal, cut.PointOnPlane)),
+                    Source = f.Source
+                })
                 .Where(f => f.Vertices.Length >= 3 && Area(f.Vertices) > 0.01f)
                 .ToList();
             if (parts.Count < 3) return null;
 
-            var cut = new Plane(normal, point);
             var planes = new List<Plane>();
             var sources = new List<Face>();
             foreach (var part in parts)
@@ -96,7 +126,7 @@ namespace Sledge.BspEditor.Tools.Vertex.Selection
                 planes.Add(plane);
                 sources.Add(part);
             }
-            if (!planes.Any(p => SamePlane(p, cut)))
+            foreach (var cut in cuts.Where(c => !planes.Any(p => SamePlane(p, c))))
             {
                 planes.Add(cut);
                 sources.Add(new Face { Source = primary, IsCut = true });
@@ -110,38 +140,10 @@ namespace Sledge.BspEditor.Tools.Vertex.Selection
 
             return built.Select(pg =>
             {
-                var index = planes.FindIndex(p => SamePlane(p, pg.Plane));
-                var src = index >= 0 ? sources[index] : sources[0];
+                var index = Math.Max(0, planes.FindIndex(p => SamePlane(p, pg.Plane)));
+                var src = sources[index];
                 return new Face { Vertices = pg.Vertices.ToArray(), Source = src.Source, IsCut = src.IsCut };
             }).ToList();
-        }
-
-        /// <summary>Faces with more than four corners can fan into triangles on one plane: join those again</summary>
-        private static List<Face> MergeCoplanar(List<Face> faces)
-        {
-            var planes = new List<Plane>();
-            var sources = new List<Face>();
-            foreach (var face in faces.Where(f => Area(f.Vertices) > 0.01f))
-            {
-                var plane = PlaneOf(face.Vertices);
-                if (planes.Any(p => SamePlane(p, plane))) continue;
-                planes.Add(plane);
-                sources.Add(face);
-            }
-            if (planes.Count == faces.Count) return faces;
-
-            return PlanePolyhedron.Build(planes).Polygons.Select(pg =>
-            {
-                var index = Math.Max(0, planes.FindIndex(p => SamePlane(p, pg.Plane)));
-                return new Face { Vertices = pg.Vertices.ToArray(), Source = sources[index].Source };
-            }).ToList();
-        }
-
-        private static bool IsConvex(List<Face> faces)
-        {
-            var points = faces.SelectMany(x => x.Vertices).ToList();
-            return faces.Where(f => Area(f.Vertices) > 0.01f).Select(f => PlaneOf(f.Vertices))
-                .All(p => points.All(v => Vector3.Dot(p.Normal, v) - p.DistanceFromOrigin <= ConvexEpsilon));
         }
 
         private static bool SamePlane(Plane a, Plane b)
@@ -188,8 +190,7 @@ namespace Sledge.BspEditor.Tools.Vertex.Selection
             if (a < 0 || b < 0) return -1;
             var gap = Math.Abs(a - b);
             if (gap <= 1 || gap == v.Length - 1) return -1; // same point or an edge
-            // Fan() and the cut use apex -> apex + 2
-            return (a + 2) % v.Length == b ? a : (b + 2) % v.Length == a ? b : a;
+            return a;
         }
 
         private static IEnumerable<Vector3[]> Fan(Vector3[] v, int apex)
