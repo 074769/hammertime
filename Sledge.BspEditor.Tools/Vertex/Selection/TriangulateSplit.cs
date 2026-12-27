@@ -42,20 +42,13 @@ namespace Sledge.BspEditor.Tools.Vertex.Selection
             var start = Math.Max(0, DiagonalStart(poly, diagonal));
             Vector3 Corner(int k) => poly[(start + k) % poly.Length];
 
-            // One cut plane per diagonal, running along the edges that lead away from the face
+            // One cut plane per diagonal
             var cuts = new List<Plane>();
             for (var k = 2; k <= poly.Length - 2; k++)
             {
-                var a = Corner(0);
-                var c = Corner(k);
-                var depth = Depth(faces, primary, a) + Depth(faces, primary, c);
-                var normal = Vector3.Cross(c - a, depth);
-                if (normal.LengthSquared() < 1e-6f) normal = Vector3.Cross(c - a, Normal(poly));
-                if (normal.LengthSquared() < 1e-6f) { failed = true; return null; }
-                normal = Vector3.Normalize(normal);
-                // Point the normal at the later corners
-                if (Vector3.Dot(normal, Corner(k + 1) - a) < 0) normal = -normal;
-                cuts.Add(new Plane(normal, a));
+                var cut = CutPlane(faces, primary, Corner(0), Corner(k), Corner(k + 1));
+                if (cut == null) { failed = true; return null; }
+                cuts.Add(cut);
             }
 
             // Other bent faces may use either diagonal
@@ -88,20 +81,50 @@ namespace Sledge.BspEditor.Tools.Vertex.Selection
             return null;
         }
 
-        /// <summary>The direction of the edge leading from a corner of the face into the rest of the solid</summary>
-        private static Vector3 Depth(IList<Vector3[]> faces, int primary, Vector3 corner)
+        /// <summary>
+        /// The plane that cuts along the diagonal a-c. It goes through a third corner of the solid where possible, so the
+        /// cut adds no new vertices, and prefers to split the face underneath into triangles as well.
+        /// </summary>
+        private static Plane CutPlane(IList<Vector3[]> faces, int primary, Vector3 a, Vector3 c, Vector3 later)
         {
-            var own = faces[primary];
-            foreach (var face in faces)
+            var corners = faces.SelectMany(x => x).ToList();
+            var edges = faces.SelectMany(f => f.Select((v, i) => Tuple.Create(v, f[(i + 1) % f.Length]))).ToList();
+
+            var options = corners
+                .Where(x => faces[primary].All(v => Vector3.Distance(v, x) >= 0.05f))
+                .Select(x => Vector3.Cross(c - a, x - a))
+                .ToList();
+            options.Add(Vector3.Cross(c - a, Normal(faces[primary])));
+
+            Plane best = null;
+            var bestScore = Tuple.Create(int.MaxValue, float.MaxValue, int.MaxValue);
+            foreach (var option in options)
             {
-                var i = Array.FindIndex(face, x => Vector3.Distance(x, corner) < 0.05f);
-                if (i < 0) continue;
-                foreach (var next in new[] { face[(i + 1) % face.Length], face[(i + face.Length - 1) % face.Length] })
+                if (option.LengthSquared() < 1e-6f) continue;
+                var normal = Vector3.Normalize(option);
+                // Point the normal at the later corners
+                if (Vector3.Dot(normal, later - a) < 0) normal = -normal;
+                var plane = new Plane(normal, a);
+                // It has to separate the corners either side of the diagonal
+                if (Vector3.Dot(normal, later - a) <= ConvexEpsilon) continue;
+
+                float Side(Vector3 v) => Vector3.Dot(normal, v - a);
+                bool Crosses(float x, float y) => (x < -ConvexEpsilon && y > ConvexEpsilon) || (x > ConvexEpsilon && y < -ConvexEpsilon);
+
+                var newVertices = edges.Count(e => Crosses(Side(e.Item1), Side(e.Item2)));
+                var split = Enumerable.Range(0, faces.Count)
+                    .Where(i => i != primary && faces[i].Any(v => Side(v) < -ConvexEpsilon) && faces[i].Any(v => Side(v) > ConvexEpsilon))
+                    .ToList();
+                var lowest = split.Any() ? split.Min(i => Normal(faces[i]).Z) : float.MaxValue;
+                var score = Tuple.Create(newVertices, lowest, split.Count);
+
+                if (Comparer<Tuple<int, float, int>>.Default.Compare(score, bestScore) < 0)
                 {
-                    if (own.All(x => Vector3.Distance(x, next) >= 0.05f)) return Vector3.Normalize(next - corner);
+                    best = plane;
+                    bestScore = score;
                 }
             }
-            return Vector3.Zero;
+            return best;
         }
 
         /// <summary>The part of the solid behind all the cut planes, closed with new faces. Null if not a valid solid.</summary>
