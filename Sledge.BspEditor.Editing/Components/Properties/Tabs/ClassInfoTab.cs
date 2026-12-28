@@ -163,7 +163,7 @@ namespace Sledge.BspEditor.Editing.Components.Properties.Tabs
 			StringBuilder sb = new StringBuilder();
 			sb.Append($"classname:{_tableValues.NewClass?.Name ?? _tableValues.OriginalClass}|");
 
-			foreach (var tv in _tableValues)
+			foreach (var tv in _tableValues.Where(x => !x.IsRemoved))
 			{
 				sb.Append($"{tv.NewKey ?? tv.OriginalKey}:{tv.NewValue ?? tv.OriginalValue}|");
 			}
@@ -182,26 +182,51 @@ namespace Sledge.BspEditor.Editing.Components.Properties.Tabs
 			{
 				var classname = content[0].Split(':')[1];
 
-				var newClass = _gameData.Classes.FirstOrDefault(x => x.ClassType != ClassType.Base && (x.Name ?? "").ToLower() == classname) ?? new GameDataObject(classname, "", ClassType.Any);
-				_tableValues.NewClass = newClass; string[] newContent = new string[content.Length - 2];
+				var newClass = _gameData.Classes.FirstOrDefault(x => x.ClassType != ClassType.Base && String.Equals(x.Name, classname, StringComparison.InvariantCultureIgnoreCase))
+							   ?? new GameDataObject(classname, "", ClassType.Any);
+				_tableValues.NewClass = newClass;
 
-				var oldKeys = _tableValues.ToList();
-				foreach (var item in oldKeys)
-				{
-					_tableValues.Remove(item);
-				}
+				// Set the combo text without running ClassChanged, the keyvalues are rebuilt here
+				cmbClass.TextChanged -= ClassChanged;
 				cmbClass.Text = classname;
-				Array.Copy(content, 1, newContent, 0, content.Length - 2);
-				foreach (var kv in newContent)
-				{
-					var splitvalue = kv.Split(':');
-					if (splitvalue.Length < 2) continue;
-					var newKey = newClass.Properties.FirstOrDefault(x => (x.Name ?? "").ToLower() == splitvalue[0]);
+				cmbClass.TextChanged += ClassChanged;
 
-					// Brand new key, mark it as added and add it to the list.
-					if (newKey == null) newKey = new Property(splitvalue[0], VariableType.String);
-					var value = GetDefaultOption(newKey);
-					_tableValues.Add(new TableValue(newKey, splitvalue[0], new[] { splitvalue[1] ?? "" }) { IsAdded = value != null ? true : false });
+				// Every existing key gets deleted unless the pasted entity has it too.
+				// "Location" is not a real keyvalue, so it is left alone.
+				foreach (var tv in _tableValues.Where(x => x.OriginalKey != "Location"))
+				{
+					tv.NewKey = tv.OriginalKey;
+					tv.NewValue = null;
+					tv.IsAdded = false;
+					tv.IsPasted = false;
+					tv.IsRemoved = true;
+				}
+
+				foreach (var kv in content.Skip(1))
+				{
+					// Split on the first ':' only, values can contain it
+					var splitvalue = kv.Split(new[] { ':' }, 2);
+					if (splitvalue.Length < 2) continue;
+
+					var key = splitvalue[0];
+					var value = splitvalue[1];
+					if (key == "Location") continue;
+
+					var property = newClass.Properties.FirstOrDefault(x => String.Equals(x.Name, key, StringComparison.InvariantCultureIgnoreCase))
+								   ?? new Property(key, VariableType.String);
+					var existing = _tableValues.FirstOrDefault(x => String.Equals(x.OriginalKey, key, StringComparison.InvariantCultureIgnoreCase));
+
+					if (existing == null)
+					{
+						_tableValues.Add(new TableValue(property, key, new[] { value }) { IsAdded = value.Length > 0 });
+					}
+					else if (value.Length > 0)
+					{
+						existing.GameDataProperty = property;
+						existing.NewValue = value;
+						existing.IsPasted = true;
+						existing.IsRemoved = false;
+					}
 				}
 				UpdateTable();
 				PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(HasChanges)));
@@ -791,7 +816,11 @@ namespace Sledge.BspEditor.Editing.Components.Properties.Tabs
 			public List<string> OriginalValues { get; }
 			public string NewValue { get; set; }
 
-			public bool IsModified => NewValue != null && !String.Equals(OriginalValue, NewValue)
+			/// <summary>Set by paste: always written, even if it matches the displayed original value.</summary>
+			public bool IsPasted { get; set; }
+
+			public bool IsModified => IsPasted
+								   || NewValue != null && !String.Equals(OriginalValue, NewValue)
 								   || NewKey != null && !String.Equals(OriginalKey, NewKey);
 
 			public bool IsAdded { get; set; }
