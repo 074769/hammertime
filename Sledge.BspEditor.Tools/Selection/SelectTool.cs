@@ -659,8 +659,7 @@ namespace Sledge.BspEditor.Tools.Selection
 				}
 				else
 				{
-					var tf = document.Map.Data.GetOne<DisplayFlags>() ?? new DisplayFlags();
-					IgnoreOptions iopt = (tf.HideClipTextures ? IgnoreOptions.IgnoreClip : IgnoreOptions.None) | (tf.HideNullTextures ? IgnoreOptions.IgnoreNull : IgnoreOptions.None);
+					IgnoreOptions iopt = document.GetIgnoreOptions();
 					hits = CircleSelectMode.FindInPerspective(document, (PerspectiveCamera) viewport.Viewport.Camera, _circle.Center, _circle.Radius, iopt).ToList();
 				}
 
@@ -788,8 +787,7 @@ namespace Sledge.BspEditor.Tools.Selection
 		{
 			if (_circle.Active) { CircleMouseDown(document, viewport, e); return; }
 			if (e.Button != MouseButtons.Left) return;
-			var tf = document.Map.Data.GetOne<DisplayFlags>() ?? new DisplayFlags();
-			IgnoreOptions iopt = (tf.HideClipTextures ? IgnoreOptions.IgnoreClip : IgnoreOptions.None) | (tf.HideNullTextures ? IgnoreOptions.IgnoreNull : IgnoreOptions.None);
+			IgnoreOptions iopt = document.GetIgnoreOptions();
 
 			if (!document.Selection.IsEmpty && e.Button == MouseButtons.Right) return;
 			// First, get the ray that is cast from the clicked point along the viewport frustrum
@@ -847,8 +845,7 @@ namespace Sledge.BspEditor.Tools.Selection
 				return;
 			}
 
-			var tf = document.Map.Data.GetOne<DisplayFlags>() ?? new DisplayFlags();
-			IgnoreOptions iopt = (tf.HideClipTextures ? IgnoreOptions.IgnoreClip : IgnoreOptions.None) | (tf.HideNullTextures ? IgnoreOptions.IgnoreNull : IgnoreOptions.None);
+			IgnoreOptions iopt = document.GetIgnoreOptions();
 
 			var (rayStart, rayEnd) = camera.CastRayFromScreen(new Vector3(e.X, e.Y, 0));
 			var hitInfo = document.Map.Root.GetIntersectionsForVisibleObjects(new Line(rayStart, rayEnd), iopt).FirstOrDefault();

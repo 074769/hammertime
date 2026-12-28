@@ -359,9 +359,7 @@ namespace Sledge.BspEditor.Tools.Spin
         /// <summary>The nearest object under the cursor in the 3D view.</summary>
         private static IMapObject PickIn3D(MapDocument document, PerspectiveCamera camera, ViewportEvent e)
         {
-            var flags = document.Map.Data.GetOne<DisplayFlags>() ?? new DisplayFlags();
-            var ignore = (flags.HideClipTextures ? MapObjectExtensions.IgnoreOptions.IgnoreClip : MapObjectExtensions.IgnoreOptions.None)
-                         | (flags.HideNullTextures ? MapObjectExtensions.IgnoreOptions.IgnoreNull : MapObjectExtensions.IgnoreOptions.None);
+            var ignore = document.GetIgnoreOptions();
 
             var (start, end) = camera.CastRayFromScreen(new Vector3(e.X, e.Y, 0));
             return document.Map.Root.GetIntersectionsForVisibleObjects(new Line(start, end), ignore).Select(x => x.Object).FirstOrDefault();

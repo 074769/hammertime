@@ -260,7 +260,7 @@ namespace Sledge.BspEditor.Tools.Vertex
 		{
 			var (start, end) = camera.CastRayFromScreen(new Vector3(e.X, e.Y, 0));
 			var ray = new Line(start, end);
-			var hit = document.Map.Root.GetIntersectionsForVisibleObjects(ray).FirstOrDefault(x => x.Object is Solid);
+			var hit = document.Map.Root.GetIntersectionsForVisibleObjects(ray, document.GetIgnoreOptions()).FirstOrDefault(x => x.Object is Solid);
 			if (hit == null) return;
 
 			// Hits near an edge are ignored so the drag doesn't flip between neighbouring solids
@@ -299,7 +299,7 @@ namespace Sledge.BspEditor.Tools.Vertex
 			var ray = new Line(start, end);
 
 			// Grab the closest solid that intersects with the ray
-			var hit = document.Map.Root.GetIntersectionsForVisibleObjects(ray)
+			var hit = document.Map.Root.GetIntersectionsForVisibleObjects(ray, document.GetIgnoreOptions())
 				.FirstOrDefault(x => x.Object is Solid);
 			var closestObject = hit?.Object as Solid;
 

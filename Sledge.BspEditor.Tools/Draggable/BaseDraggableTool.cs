@@ -71,7 +71,7 @@ namespace Sledge.BspEditor.Tools.Draggable
 			var ray = new Line(rs, re);
 
 			// Grab all the elements that intersect with the ray
-			var hit = document.Map.Root.GetIntersectionsForVisibleObjects(ray).FirstOrDefault();
+			var hit = document.Map.Root.GetIntersectionsForVisibleObjects(ray, document.GetIgnoreOptions()).FirstOrDefault();
 			return hit?.Intersection;
 		}
 		protected override void MouseDown(MapDocument document, MapViewport viewport, PerspectiveCamera camera, ViewportEvent e)

@@ -28,7 +28,8 @@ namespace Sledge.BspEditor.Commands.Clipboard
         /// <summary>
         /// Finds the closest brush face hit by a ray.
         /// </summary>
-        public static SurfaceHit Raycast(IEnumerable<Solid> solids, Vector3 start, Vector3 direction, float length)
+        public static SurfaceHit Raycast(IEnumerable<Solid> solids, Vector3 start, Vector3 direction, float length,
+            MapObjectExtensions.IgnoreOptions ignore)
         {
             var line = new Line(start, start + direction * length);
             SurfaceHit best = null;
@@ -43,8 +44,7 @@ namespace Sledge.BspEditor.Commands.Clipboard
                     if (face.Vertices.Count < 3) continue;
 
                     // Same as picking: you can't see these, so don't rest things on them
-                    var texture = face.Texture?.Name?.ToLowerInvariant() ?? "";
-                    if (texture.StartsWith("clip") || texture.StartsWith("null")) continue;
+                    if (face.IsIgnored(ignore)) continue;
 
                     var point = face.GetIntersectionPoint(line);
                     if (point == null) continue;

@@ -258,7 +258,7 @@ namespace Sledge.BspEditor.Tools.Terrain
             var line = new Line(start, end);
             var dir = Vector3.Normalize(end - start);
 
-            var hit = document.Map.Root.GetIntersectionsForVisibleObjects(line)
+            var hit = document.Map.Root.GetIntersectionsForVisibleObjects(line, document.GetIgnoreOptions())
                 .FirstOrDefault(h => h.Object is Solid);
             if (hit == null) return null;
 
@@ -267,7 +267,7 @@ namespace Sledge.BspEditor.Tools.Terrain
             var bestDistance = float.MaxValue;
             foreach (var face in solid.Faces)
             {
-                if (face.Vertices.Count < 3) continue;
+                if (face.Vertices.Count < 3 || face.IsIgnored(document.GetIgnoreOptions())) continue;
                 if (Vector3.Dot(face.Plane.Normal, dir) >= 0) continue;
 
                 var point = new Polygon(face.Vertices).GetIntersectionPoint(line);

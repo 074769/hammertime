@@ -163,7 +163,7 @@ namespace Sledge.BspEditor.Tools.Texture
                 // We only care about solids
                 .OfType<Solid>()
                 // Specifically, their faces
-                .SelectMany(a => a.Faces.Select(f => new { Face = f, Solid = a }))
+                .SelectMany(a => a.Faces.Where(f => !f.IsIgnored(document.GetIgnoreOptions())).Select(f => new { Face = f, Solid = a }))
                 // Get the face intersection points and sort by distance from line start
                 .Select(x => new {x.Face, x.Solid, Intersection = new Polygon(x.Face.Vertices).GetIntersectionPoint(ray) })
                 .Where(x => x.Intersection != null)
@@ -216,7 +216,7 @@ namespace Sledge.BspEditor.Tools.Texture
 
             var hit = document.Map.Root.GetBoudingBoxIntersectionsForVisibleObjects(ray)
                 .OfType<Solid>()
-                .SelectMany(a => a.Faces.Select(f => new { Face = f, Solid = a }))
+                .SelectMany(a => a.Faces.Where(f => !f.IsIgnored(document.GetIgnoreOptions())).Select(f => new { Face = f, Solid = a }))
                 .Select(x => new { x.Face, x.Solid, Intersection = new Polygon(x.Face.Vertices).GetIntersectionPoint(ray) })
                 .Where(x => x.Intersection != null)
                 .OrderBy(x => (x.Intersection.Value - ray.Start).Length())

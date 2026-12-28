@@ -180,7 +180,7 @@ namespace Sledge.BspEditor.Tools.Entity
 			var ray = new Line(rs, re);
 
 			// Grab all the elements that intersect with the ray
-			var hit = document.Map.Root.GetIntersectionsForVisibleObjects(ray).FirstOrDefault();
+			var hit = document.Map.Root.GetIntersectionsForVisibleObjects(ray, document.GetIgnoreOptions()).FirstOrDefault();
 
 			if (hit == null) return; // Nothing was clicked
 
@@ -204,7 +204,7 @@ namespace Sledge.BspEditor.Tools.Entity
 			}
 
 			var solids = document.Map.Root.Find(x => x is Solid).OfType<Solid>().ToList();
-			var surface = PasteSurface.Raycast(solids.Where(x => !x.IsHidden()), rayStart, direction / length, length);
+			var surface = PasteSurface.Raycast(solids.Where(x => !x.IsHidden()), rayStart, direction / length, length, document.GetIgnoreOptions());
 			if (surface == null)
 			{
 				await CreateEntity(document, first.Intersection);

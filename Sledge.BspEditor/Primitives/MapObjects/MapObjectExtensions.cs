@@ -228,14 +228,42 @@ namespace Sledge.BspEditor.Primitives.MapObjects
 		{
 			None,
 			IgnoreClip,
-			IgnoreNull
+			IgnoreNull,
+			IgnoreSky = 4
 		}
+/// <summary>
+		/// The faces which are currently not drawn in the 3D view, so can't be picked.
+		/// </summary>
+		public static IgnoreOptions GetIgnoreOptions(this Documents.MapDocument document)
+		{
+			var flags = document.Map.Data.GetOne<MapData.DisplayFlags>();
+			var options = IgnoreOptions.None;
+			if (flags?.HideClipTextures == true) options |= IgnoreOptions.IgnoreClip;
+			if (flags?.HideNullTextures == true) options |= IgnoreOptions.IgnoreNull;
+			if (flags?.ToggleSkybox == true) options |= IgnoreOptions.IgnoreSky;
+			return options;
+		}
+
+		/// <summary>Same name rules as the renderer.</summary>
+		public static bool IsTextureIgnored(string name, IgnoreOptions options)
+		{
+			if (name == null) return false;
+			bool Is(string other) => string.Equals(name, other, System.StringComparison.InvariantCultureIgnoreCase);
+			return options.HasFlag(IgnoreOptions.IgnoreClip) && name.StartsWith("clip", System.StringComparison.InvariantCultureIgnoreCase)
+				|| options.HasFlag(IgnoreOptions.IgnoreNull) && (Is("null") || Is("bevel"))
+				|| options.HasFlag(IgnoreOptions.IgnoreSky) && Is("sky");
+		}
+
+		public static bool IsIgnored(this MapObjectData.Face face, IgnoreOptions options)
+		{
+			return IsTextureIgnored(face.Texture?.Name, options);
+		}
+
 		public static Vector3? GetIntersectionPoint(this IMapObject obj, Line line, IgnoreOptions options, bool ignoreDirection = false)
 		{
 			if (obj is Solid solid)
 			{
-				return solid.Faces.Where(x => (!(options.HasFlag(IgnoreOptions.IgnoreClip) && x.Texture.Name.ToLower().StartsWith("clip"))
-				&& !(options.HasFlag(IgnoreOptions.IgnoreNull) && x.Texture.Name.ToLower().StartsWith("null"))))
+				return solid.Faces.Where(x => !x.IsIgnored(options))
 					.Select(x => x.GetIntersectionPoint(line))
 					.Where(x => x.HasValue)
 				.OrderBy(x => (x.Value - line.Start).Length())

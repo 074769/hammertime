@@ -228,7 +228,7 @@ namespace Sledge.BspEditor.Commands.Clipboard
 			var solids = _document.Map.Root.Find(x => x is Solid).OfType<Solid>().ToList();
 
 			// 1. The brush under the cursor
-			var hit = PasteSurface.Raycast(solids.Where(x => !x.IsHidden()), ray.Origin, ray.Direction, rayLength);
+			var hit = PasteSurface.Raycast(solids.Where(x => !x.IsHidden()), ray.Origin, ray.Direction, rayLength, _document.GetIgnoreOptions());
 
 			// 2. The selected brush, as the camera sees it
 			if (hit == null)
@@ -245,7 +245,7 @@ namespace Sledge.BspEditor.Commands.Clipboard
 					if (toSolid.LengthSquared() < 0.001f) continue;
 
 					var length = toSolid.Length() + (solid.BoundingBox.End - solid.BoundingBox.Start).Length();
-					hit = PasteSurface.Raycast(new[] { solid }, camera, Vector3.Normalize(toSolid), length);
+					hit = PasteSurface.Raycast(new[] { solid }, camera, Vector3.Normalize(toSolid), length, _document.GetIgnoreOptions());
 					if (hit != null) break;
 				}
 			}

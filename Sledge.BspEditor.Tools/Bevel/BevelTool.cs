@@ -331,7 +331,7 @@ namespace Sledge.BspEditor.Tools.Bevel
             if (distance < 1e-3f) return true;
 
             var tolerance = 0.5f + distance * 0.003f;
-            foreach (var hit in document.Map.Root.GetIntersectionsForVisibleObjects(new Line(camera.Position, point)))
+            foreach (var hit in document.Map.Root.GetIntersectionsForVisibleObjects(new Line(camera.Position, point), document.GetIgnoreOptions()))
             {
                 if (!(hit.Object is Solid)) continue;
 
@@ -363,6 +363,7 @@ namespace Sledge.BspEditor.Tools.Bevel
             {
                 for (var i = 0; i < pair.Value.Count; i++)
                 {
+                    if (pair.Key.Faces.ElementAt(i).IsIgnored(document.GetIgnoreOptions())) continue;
                     if (Vector3.Dot(pair.Value[i].Plane.Normal, dir) >= 0) continue;
 
                     var hit = new Polygon(pair.Value[i].Vertices).GetIntersectionPoint(line);
@@ -533,7 +534,7 @@ namespace Sledge.BspEditor.Tools.Bevel
 
             // Not on an edge: a click on a solid selects that solid, so its edges can be picked next
             var (start, end) = camera.CastRayFromScreen(new Vector3(e.X, e.Y, 0));
-            var closest = document.Map.Root.GetIntersectionsForVisibleObjects(new Line(start, end))
+            var closest = document.Map.Root.GetIntersectionsForVisibleObjects(new Line(start, end), document.GetIgnoreOptions())
                 .Where(x => x.Object is Solid)
                 .Select(x => (Solid) x.Object)
                 .FirstOrDefault();

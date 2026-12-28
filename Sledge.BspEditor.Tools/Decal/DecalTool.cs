@@ -58,7 +58,7 @@ namespace Sledge.BspEditor.Tools.Decal
             var ray = new Line(rs, re);
 
             // Grab all the elements that intersect with the ray
-            var hit = document.Map.Root.GetIntersectionsForVisibleObjects(ray).FirstOrDefault();
+            var hit = document.Map.Root.GetIntersectionsForVisibleObjects(ray, document.GetIgnoreOptions()).FirstOrDefault();
 
             if (hit == null) return; // Nothing was clicked
 

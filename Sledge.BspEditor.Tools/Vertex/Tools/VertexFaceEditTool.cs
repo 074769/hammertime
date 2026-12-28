@@ -169,10 +169,13 @@ namespace Sledge.BspEditor.Tools.Vertex.Tools
 
             // Grab all the elements that intersect with the ray
             var hits = Selection.Where(x => x.Copy.BoundingBox.IntersectsWith(ray));
+            var document = GetDocument();
+            var ignore = document?.GetIgnoreOptions() ?? MapObjectExtensions.IgnoreOptions.None;
 
             // Sort the list of intersecting elements by distance from ray origin
             var clicked = hits
                 .SelectMany(x => x.Copy.Faces.Select(f => new { Solid = x, Face = f }))
+                .Where(x => !MapObjectExtensions.IsTextureIgnored(x.Face.Texture?.Name, ignore))
                 .Select(x => new { Item = x, Intersection = GetIntersectionPoint(x.Face, ray) })
                 .Where(x => x.Intersection != null)
                 .OrderBy(x => (x.Intersection.Value - ray.Start).Length())

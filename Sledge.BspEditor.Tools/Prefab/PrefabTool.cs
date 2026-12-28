@@ -325,16 +325,14 @@ namespace Sledge.BspEditor.Tools.Prefab
 		}
 		protected override void MouseDown(MapDocument document, MapViewport viewport, PerspectiveCamera camera, ViewportEvent e)
 		{
-			var tf = document.Map.Data.GetOne<DisplayFlags>() ?? new DisplayFlags();
-			IgnoreOptions iopt = (tf.HideClipTextures ? IgnoreOptions.IgnoreClip : IgnoreOptions.None) | (tf.HideNullTextures ? IgnoreOptions.IgnoreNull : IgnoreOptions.None);
-
 			if (e.Button == MouseButtons.Right) return;
 
 			var (rayStart, rayEnd) = camera.CastRayFromScreen(new Vector3(e.X, e.Y, 0));
 			var ray = new Line(rayStart, rayEnd);
 
 			// Grab all the elements that intersect with the ray
-			var (_, intersectingPoint) = document.Map.Root.GetIntersectionPointOnSurface(ray);
+			var intersectingPoint = document.Map.Root.GetIntersectionsForVisibleObjects(ray, document.GetIgnoreOptions())
+				.FirstOrDefault()?.Intersection;
 			Vector3 spawnPosition = rayStart;
 
 			if (intersectingPoint != null)
