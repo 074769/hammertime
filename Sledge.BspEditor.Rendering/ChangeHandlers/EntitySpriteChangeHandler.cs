@@ -42,7 +42,9 @@ namespace Sledge.BspEditor.Rendering.ChangeHandlers
 				var es = entity.Data.GetOne<EntitySprite>();
 				if (sn == null && es != null)
 				{
+					if (es.Renderable != null) _resourceCollection.Value.DestroyModelRenderable(change.Document.Environment, es.Renderable);
 					entity.Data.Remove(x => x == es);
+					entity.DescendantsChanged();
 					continue;
 				}
 				if (sn == null) continue;
@@ -114,7 +116,10 @@ namespace Sledge.BspEditor.Rendering.ChangeHandlers
 					if (col.HasValue) color = col.Value.ToColor();
 				}
 
-				if (cls.Behaviours.Any(x => string.Equals(x.Name, "sprite", StringComparison.InvariantCultureIgnoreCase)))
+				var spriteModel = IsSpriteModel(entity, cls);
+				if (spriteModel) scale = GetSpriteModelScale(entity);
+
+				if (spriteModel || cls.Behaviours.Any(x => string.Equals(x.Name, "sprite", StringComparison.InvariantCultureIgnoreCase)))
 				{
 					size = texture.Size;
 				}
@@ -159,7 +164,8 @@ namespace Sledge.BspEditor.Rendering.ChangeHandlers
 
 			var spr = cls.Behaviours.FirstOrDefault(x => String.Equals(x.Name, "sprite", StringComparison.InvariantCultureIgnoreCase))
 					  ?? cls.Behaviours.FirstOrDefault(x => String.Equals(x.Name, "iconsprite", StringComparison.InvariantCultureIgnoreCase));
-			if (spr == null) return null;
+			var spriteModel = IsSpriteModel(entity, cls);
+			if (spr == null && !spriteModel) return null;
 
 			var result = new EntitySpriteData()
 			{
@@ -192,6 +198,8 @@ namespace Sledge.BspEditor.Rendering.ChangeHandlers
 			}
 			string GetName()
 			{
+				// A .spr in "model" (cycler_sprite etc.) wins, whatever the FGD calls the behaviour
+				if (spriteModel) return entity.EntityData.Get<string>("model", null).Trim();
 
 				// First see if the studio behaviour forces a model...
 				if (spr.Values.Count == 1 && !String.IsNullOrWhiteSpace(spr.Values[0]))
@@ -211,6 +219,7 @@ namespace Sledge.BspEditor.Rendering.ChangeHandlers
 			}
 			float GetScale()
 			{
+				if (spriteModel) return GetSpriteModelScale(entity);
 				var prop = cls.Properties.FirstOrDefault(x => String.Equals(x.Name, "scale", StringComparison.InvariantCultureIgnoreCase));
 				if (prop != null)
 				{
@@ -219,6 +228,23 @@ namespace Sledge.BspEditor.Rendering.ChangeHandlers
 				return 1f;
 			}
 		}
+		/// <summary>True for a model entity (cycler_sprite etc.) whose "model" keyvalue is a .spr file.</summary>
+		private static bool IsSpriteModel(Entity entity, GameDataObject cls)
+		{
+			var model = entity.EntityData.Get<string>("model", null)?.Trim();
+			if (model == null || !model.EndsWith(".spr", StringComparison.OrdinalIgnoreCase)) return false;
+			if (cls.Behaviours.Any(x => string.Equals(x.Name, "iconsprite", StringComparison.OrdinalIgnoreCase))) return false;
+			return string.Equals(entity.EntityData.Name, "cycler_sprite", StringComparison.OrdinalIgnoreCase)
+				   || cls.Behaviours.Any(x => string.Equals(x.Name, "studio", StringComparison.OrdinalIgnoreCase)
+											  || string.Equals(x.Name, "sprite", StringComparison.OrdinalIgnoreCase));
+		}
+
+		private static float GetSpriteModelScale(Entity entity)
+		{
+			var scale = entity.EntityData.Get<float>("scale", 1);
+			return scale > 0 ? scale : 1;
+		}
+
 		private class EntitySpriteData
 		{
 			public string Name { get; set; }

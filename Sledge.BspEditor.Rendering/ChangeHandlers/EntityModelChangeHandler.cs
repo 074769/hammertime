@@ -39,8 +39,18 @@ namespace Sledge.BspEditor.Rendering.ChangeHandlers
             {
                 var modelDetails = GetModelDetails(entity, gd);
                 var modelName = modelDetails?.Name;
-                // return null if we are looking at spr Sprite entity
-				if (modelName != null && (modelName.Substring(modelName.Length-4,4).Equals(".spr"))) continue;
+                // Sprites are drawn by EntitySpriteChangeHandler, so drop any model left over from a previous .mdl
+                if (modelName != null && modelName.Trim().EndsWith(".spr", StringComparison.OrdinalIgnoreCase))
+                {
+                    var stale = entity.Data.GetOne<EntityModel>();
+                    if (stale != null)
+                    {
+                        if (stale.Renderable != null) _resourceCollection.Value.DestroyModelRenderable(change.Document.Environment, stale.Renderable);
+                        entity.Data.Remove(x => x == stale);
+                        entity.DescendantsChanged();
+                    }
+                    continue;
+                }
 
 				var existingEntityModel = entity.Data.GetOne<EntityModel>();
                 // Skip if wasn't model and did not became model
