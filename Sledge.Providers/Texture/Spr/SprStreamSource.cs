@@ -21,7 +21,10 @@ namespace Sledge.Providers.Texture.Spr
 
         public bool HasImage(string item)
         {
-            return _file.TraversePath(item) != null;
+            // A blank name resolves to the root folder, which can't be opened as a sprite
+            if (string.IsNullOrWhiteSpace(item)) return false;
+            var file = _file.TraversePath(item);
+            return file != null && !file.IsContainer;
         }
 
         private static ICollection<Bitmap> Parse(Stream stream)
@@ -113,6 +116,7 @@ namespace Sledge.Providers.Texture.Spr
 		}
 		public async Task<ICollection<Bitmap>> GetImage(string item, int maxWidth, int maxHeight)
         {
+            if (!HasImage(item)) return null;
             var file = _file.TraversePath(item);
             if (file == null || !file.Exists) return null;
 

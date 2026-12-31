@@ -137,7 +137,12 @@ namespace Sledge.BspEditor.Tools.Texture
                 }
                 else
                 {
-                    Hide();
+                    if (Visible)
+                    {
+                        // Activate the editor before hiding, otherwise Windows can push it behind other apps
+                        _parent.Value.Activate();
+                        Hide();
+                    }
                     Unsubscribe();
                 }
             });
@@ -230,6 +235,9 @@ namespace Sledge.BspEditor.Tools.Texture
                     new Select(GetObjects(doc))
                 );
             }
+
+            // Nothing chosen to find or to replace with: leave the map alone
+            if (String.IsNullOrWhiteSpace(FindTextbox.Text) || String.IsNullOrWhiteSpace(ReplaceTextbox.Text)) return null;
 
             var faces = GetObjects(doc).OfType<Solid>()
                 .SelectMany(x => x.Faces.Select(f => new { Face = f, Parent = x }))

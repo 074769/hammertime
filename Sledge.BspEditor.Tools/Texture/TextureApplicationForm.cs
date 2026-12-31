@@ -328,7 +328,7 @@ namespace Sledge.BspEditor.Tools.Texture
         {
             var selected = _selectedTextures.ToList();
             var recent = _recentTextures.Where(r => !selected.Any(x => String.Equals(x, r, StringComparison.InvariantCultureIgnoreCase)));
-            TexturesList.SetTextureList(selected.Concat(recent).ToList());
+            TexturesList.SetTextureList(selected.Concat(recent).Where(x => !String.IsNullOrWhiteSpace(x)).ToList());
         }
 
         private void ActiveTextureChanged(string item)
