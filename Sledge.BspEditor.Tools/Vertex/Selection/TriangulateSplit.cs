@@ -14,6 +14,7 @@ namespace Sledge.BspEditor.Tools.Vertex.Selection
     {
         private const float PlanarEpsilon = 0.02f;
         private const float ConvexEpsilon = 0.05f;
+        private const float WeldEpsilon = 0.01f;
 
         public class Face
         {
@@ -145,7 +146,7 @@ namespace Sledge.BspEditor.Tools.Vertex.Selection
             foreach (var part in parts)
             {
                 var plane = PlaneOf(part.Vertices);
-                if (planes.Any(p => SamePlane(p, plane))) continue;
+                if (planes.Any(p => SamePlane(p, plane) && LiesOn(part.Vertices, p))) continue;
                 planes.Add(plane);
                 sources.Add(part);
             }
@@ -163,10 +164,35 @@ namespace Sledge.BspEditor.Tools.Vertex.Selection
 
             return built.Select(pg =>
             {
-                var index = Math.Max(0, planes.FindIndex(p => SamePlane(p, pg.Plane)));
+                var index = Math.Max(0, planes.FindIndex(p => SamePlane(p, pg.Plane) && LiesOn(pg.Vertices.ToArray(), p)));
                 var src = sources[index];
-                return new Face { Vertices = pg.Vertices.ToArray(), Source = src.Source, IsCut = src.IsCut };
-            }).ToList();
+                return new Face { Vertices = Weld(pg.Vertices, points), Source = src.Source, IsCut = src.IsCut };
+            }).Where(f => f.Vertices.Length >= 3).ToList();
+        }
+
+        /// <summary>
+        /// Rebuilding from planes can leave a corner slightly off. Put each one back exactly on the corner it came from,
+        /// so that neighbouring faces and pieces share identical vertices, then drop repeats.
+        /// </summary>
+        private static Vector3[] Weld(IEnumerable<Vector3> vertices, List<Vector3> corners)
+        {
+            var welded = vertices
+                .Select(v =>
+                {
+                    var nearest = corners.OrderBy(c => Vector3.DistanceSquared(c, v)).First();
+                    return Vector3.Distance(nearest, v) <= WeldEpsilon ? nearest : v;
+                })
+                .ToList();
+            for (var i = welded.Count - 1; i >= 0 && welded.Count > 1; i--)
+            {
+                if (welded[i] == welded[(i + 1) % welded.Count]) welded.RemoveAt(i);
+            }
+            return welded.ToArray();
+        }
+
+        private static bool LiesOn(Vector3[] vertices, Plane plane)
+        {
+            return vertices.All(v => Math.Abs(Vector3.Dot(plane.Normal, v) - plane.DistanceFromOrigin) <= WeldEpsilon);
         }
 
         private static bool SamePlane(Plane a, Plane b)
