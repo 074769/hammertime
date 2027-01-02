@@ -137,9 +137,20 @@ namespace Sledge.BspEditor.Tools.Brush.Brushes
         /// The convex solid through a set of points: every plane through three of them that has all the others
         /// on one side. Used for the pieces of a sloped wall, whose top corners can drop onto the bottom ones.
         /// </summary>
-        private static IEnumerable<Vector3[]> ConvexFaces(IList<Vector3> points)
+        private static IEnumerable<Vector3[]> ConvexFaces(IList<Vector3> input)
         {
             const float eps = 0.001f;
+
+            // Corners that sit within mergeEps of each other are one corner. Rounded arc points can land a
+            // fraction of a unit apart, which folds a face and shows up as concave faces and overlapping vertices.
+            const float mergeEps = 0.01f;
+            var points = new List<Vector3>();
+            foreach (var p in input)
+            {
+                if (!points.Any(q => (q - p).Length() < mergeEps)) points.Add(p);
+            }
+            if (points.Count < 4) return Enumerable.Empty<Vector3[]>();
+
             var planes = new List<Plane>();
             for (var a = 0; a < points.Count; a++)
             {
