@@ -94,14 +94,40 @@ namespace Sledge.BspEditor.Tools.Brush.Brushes
         {
             var solid = new Solid(generator.Next("MapObject"));
             solid.Data.Add(new ObjectColor(col));
+
+            // Rounded arc points from neighbouring faces can land a fraction of a unit apart. Snap every corner of
+            // the solid onto one shared corner within mergeEps, so each face uses the same vertex and no face
+            // ends up with a near-duplicate corner or a fold.
+            const float mergeEps = 0.01f;
+            var corners = new List<Vector3>();
+            Vector3 Snap(Vector3 p)
+            {
+                foreach (var c in corners)
+                {
+                    if ((c - p).Length() < mergeEps) return c;
+                }
+                corners.Add(p);
+                return p;
+            }
+
             foreach (var arr in faces)
             {
+                var snapped = new List<Vector3>();
+                foreach (var v in arr)
+                {
+                    var c = Snap(v);
+                    if (snapped.Count > 0 && (snapped[snapped.Count - 1] - c).Length() < mergeEps) continue;
+                    snapped.Add(c);
+                }
+                if (snapped.Count > 1 && (snapped[0] - snapped[snapped.Count - 1]).Length() < mergeEps) snapped.RemoveAt(snapped.Count - 1);
+                if (snapped.Count < 3) continue;
+
                 var face = new Face(generator.Next("Face"))
                 {
-                    Plane = new Plane(arr[0], arr[1], arr[2]),
+                    Plane = new Plane(snapped[0], snapped[1], snapped[2]),
                     Texture = { Name = texture }
                 };
-                face.Vertices.AddRange(arr);
+                face.Vertices.AddRange(snapped);
                 solid.Data.Add(face);
             }
             solid.DescendantsChanged();
