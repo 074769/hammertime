@@ -137,19 +137,9 @@ namespace Sledge.BspEditor.Tools.Brush.Brushes
         /// The convex solid through a set of points: every plane through three of them that has all the others
         /// on one side. Used for the pieces of a sloped wall, whose top corners can drop onto the bottom ones.
         /// </summary>
-        private static IEnumerable<Vector3[]> ConvexFaces(IList<Vector3> input)
+        private static IEnumerable<Vector3[]> ConvexFaces(IList<Vector3> points)
         {
             const float eps = 0.001f;
-
-            // A sloped edge can hand over the same corner twice (a dropped top vertex sits on its bottom vertex).
-            // Coincident points give zero-area faces, so keep one copy of each.
-            var points = new List<Vector3>();
-            foreach (var p in input)
-            {
-                if (!points.Any(q => (q - p).Length() < eps)) points.Add(p);
-            }
-            if (points.Count < 4) return Enumerable.Empty<Vector3[]>();
-
             var planes = new List<Plane>();
             for (var a = 0; a < points.Count; a++)
             {
